@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Casa">
+<title>Casa</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;background:#111;color:#eee;font-family:-apple-system,Helvetica,Arial,sans-serif}
+#nav{display:-webkit-flex;display:flex;background:#222;height:56px}
+#nav div{-webkit-flex:1;flex:1;text-align:center;line-height:56px;font-size:20px;color:#999}
+#nav div.on{color:#fff;border-bottom:3px solid #4aa3ff}
+.page{display:none;padding:16px;overflow:auto;-webkit-overflow-scrolling:touch;height:calc(100% - 56px)}
+.page.on{display:block}
+#clock{font-size:64px;font-weight:200;text-align:center;margin:10px 0 0}
+#date{text-align:center;color:#aaa;font-size:20px;margin-bottom:20px}
+h2{font-size:18px;color:#aaa;margin:18px 0 8px;font-weight:500}
+.row{display:-webkit-flex;display:flex;-webkit-flex-wrap:wrap;flex-wrap:wrap;margin:0 -6px}
+.card{background:#222;border-radius:12px;padding:14px;margin:6px;width:calc(33.33% - 12px);min-width:200px;-webkit-flex-grow:1;flex-grow:1}
+.card b{display:block;font-size:19px;margin-bottom:10px}
+.btn{display:inline-block;border:0;border-radius:8px;padding:12px 18px;font-size:17px;color:#fff;background:#4aa3ff;margin-right:6px}
+.btn.off{background:#555}.btn.del{background:#c0392b;padding:8px 12px;font-size:14px}.btn.add{background:#2e8b57}
+.cam{width:calc(50% - 12px);margin:6px;background:#222;border-radius:12px;overflow:hidden;-webkit-flex-grow:1;flex-grow:1}
+.cam img{width:100%;display:block;min-height:140px;background:#000}
+.cam span{display:block;padding:8px 12px}
+#full{display:none;position:fixed;left:0;top:0;right:0;bottom:0;background:#000;z-index:9;text-align:center}
+#full img{max-width:100%;max-height:100%;position:absolute;top:50%;left:50%;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%)}
+.task{background:#222;border-radius:10px;padding:14px;margin:6px 0;font-size:19px;display:-webkit-flex;display:flex}
+.task .t{-webkit-flex:1;flex:1}.task.done .t{text-decoration:line-through;color:#777}
+.hint{color:#777;font-size:15px;margin:6px}
+</style></head><body>
+<div id="nav"><div id="n0" class="on" onclick="tab(0)">Início</div><div id="n1" onclick="tab(1)">Câmeras</div><div id="n2" onclick="tab(2)">Tarefas</div></div>
+
+<div class="page on" id="p0">
+ <div id="clock"></div><div id="date"></div>
+ <h2>Luzes e dispositivos</h2><div class="row" id="devs"></div>
+ <div style="margin-top:20px"><span class="btn off" onclick="toggleEdit()" id="editbtn">Editar</span><span class="btn add" id="adddev" style="display:none" onclick="addDev()">+ Dispositivo</span></div>
+</div>
+
+<div class="page" id="p1">
+ <div class="row" id="cams"></div>
+ <div style="margin-top:12px"><span class="btn add" onclick="addCam()">+ Câmera</span></div>
+ <p class="hint">Toque numa câmera para ampliar. Use http:// (não https://) nos endereços.</p>
+</div>
+
+<div class="page" id="p2">
+ <div id="tasks"></div>
+ <div style="margin-top:12px"><span class="btn add" onclick="addTask()">+ Tarefa</span></div>
+</div>
+
+<div id="full" onclick="closeFull()"><img id="fimg" src=""></div>
+
+<script>
+var KEY='casa_v1', S=null, editing=false, cur=0, timer=null;
+function load(){try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){S=null}
+ if(!S||!S.cams)S={cams:[],devs:[],tasks:[]};}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+function esc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;')}
+function bust(u){return u+(u.indexOf('?')>-1?'&':'?')+'_='+new Date().getTime()}
+function ping(u){var i=new Image();i.src=bust(u)}
+
+function tab(n){cur=n;for(var i=0;i<3;i++){
+ document.getElementById('p'+i).className='page'+(i==n?' on':'');
+ document.getElementById('n'+i).className=(i==n?'on':'')}
+ renderCams();}
+
+/* Relógio */
+function pad(n){return n<10?'0'+n:''+n}
+function tick(){var d=new Date(),D=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'],
+ M=['janeiro','fevereiro','março','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
+ document.getElementById('clock').innerHTML=pad(d.getHours())+':'+pad(d.getMinutes());
+ document.getElementById('date').innerHTML=D[d.getDay()]+', '+d.getDate()+' de '+M[d.getMonth()];}
+
+/* Dispositivos */
+function renderDevs(){var h='',i,d;
+ if(!S.devs.length)h='<p class="hint">Nenhum dispositivo. Toque em Editar &gt; + Dispositivo.</p>';
+ for(i=0;i<S.devs.length;i++){d=S.devs[i];
+  h+='<div class="card"><b>'+esc(d.name)+'</b><span class="btn" onclick="sendDev('+i+',1)">Ligar</span><span class="btn off" onclick="sendDev('+i+',0)">Desligar</span>'+
+  (editing?' <span class="btn del" onclick="delDev('+i+')">X</span>':'')+'</div>';}
+ document.getElementById('devs').innerHTML=h;}
+function sendDev(i,on){ping(on?S.devs[i].on:S.devs[i].off)}
+function addDev(){var n=prompt('Nome (ex: Luz da sala)');if(!n)return;
+ var a=prompt('Endereço para LIGAR (ex: http://192.168.0.50/relay/0?turn=on)');if(!a)return;
+ var b=prompt('Endereço para DESLIGAR (ex: http://192.168.0.50/relay/0?turn=off)');if(!b)return;
+ S.devs.push({name:n,on:a,off:b});save();renderDevs();}
+function delDev(i){if(confirm('Remover?')){S.devs.splice(i,1);save();renderDevs();}}
+function toggleEdit(){editing=!editing;document.getElementById('adddev').style.display=editing?'inline-block':'none';
+ document.getElementById('editbtn').innerHTML=editing?'Pronto':'Editar';renderDevs();renderCams();}
+
+/* Câmeras */
+function renderCams(){var h='',i,c;clearInterval(timer);
+ if(cur!=1){return}
+ if(!S.cams.length)h='<p class="hint">Nenhuma câmera ainda. Toque em + Câmera.</p>';
+ for(i=0;i<S.cams.length;i++){c=S.cams[i];
+  h+='<div class="cam"><img id="c'+i+'" onclick="openFull('+i+')" src="'+esc(c.mode=='snap'?bust(c.url):c.url)+'"><span>'+esc(c.name)+
+  ' <span class="btn del" style="float:right" onclick="delCam('+i+')">X</span></span></div>';}
+ document.getElementById('cams').innerHTML=h;
+ timer=setInterval(function(){for(var j=0;j<S.cams.length;j++){if(S.cams[j].mode=='snap'){
+  var im=document.getElementById('c'+j);if(im)im.src=bust(S.cams[j].url)}}},3000);}
+function addCam(){var n=prompt('Nome da câmera (ex: Garagem)');if(!n)return;
+ var u=prompt('Endereço da imagem (MJPEG ou foto/snapshot), ex: http://192.168.0.20:8081/');if(!u)return;
+ var m=confirm('OK = vídeo MJPEG contínuo\nCancelar = foto que atualiza a cada 3s')?'mjpeg':'snap';
+ S.cams.push({name:n,url:u,mode:m});save();renderCams();}
+function delCam(i){if(confirm('Remover câmera?')){S.cams.splice(i,1);save();renderCams();}}
+function openFull(i){var c=S.cams[i];document.getElementById('fimg').src=c.mode=='snap'?bust(c.url):c.url;
+ document.getElementById('full').style.display='block'}
+function closeFull(){document.getElementById('full').style.display='none';document.getElementById('fimg').src=''}
+
+/* Tarefas */
+function renderTasks(){var h='',i,t;
+ if(!S.tasks.length)h='<p class="hint">Sem tarefas.</p>';
+ for(i=0;i<S.tasks.length;i++){t=S.tasks[i];
+  h+='<div class="task'+(t.done?' done':'')+'"><div class="t" onclick="doneTask('+i+')">'+esc(t.text)+'</div><span class="btn del" onclick="delTask('+i+')">X</span></div>';}
+ document.getElementById('tasks').innerHTML=h;}
+function addTask(){var t=prompt('Nova tarefa, conta ou lembrete');if(!t)return;S.tasks.push({text:t,done:false});save();renderTasks();}
+function doneTask(i){S.tasks[i].done=!S.tasks[i].done;save();renderTasks();}
+function delTask(i){S.tasks.splice(i,1);save();renderTasks();}
+
+load();tick();setInterval(tick,1000);renderDevs();renderTasks();
+</script></body></html>
